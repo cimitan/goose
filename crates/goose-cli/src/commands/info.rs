@@ -1,3 +1,4 @@
+use super::configure::configure_command;
 use crate::i18n::{format_message as tf, message as t};
 use anyhow::{anyhow, Result};
 use console::{measure_text_width, pad_str, style, Alignment};
@@ -18,7 +19,6 @@ fn print_aligned(label: &str, value: &str, width: usize) {
 }
 
 use goose::config::base::CONFIG_YAML_NAME;
-use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
@@ -118,15 +118,7 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
     let config_dir = Paths::config_dir();
     let config_yaml_file = config_dir.join(CONFIG_YAML_NAME);
 
-    let executable = std::env::args_os().next();
-    let invoked_name = executable
-        .as_deref()
-        .and_then(|arg| Path::new(arg).file_name())
-        .and_then(OsStr::to_str)
-        .unwrap_or("goose");
-    let configure_command = style(format!("{invoked_name} configure"))
-        .cyan()
-        .to_string();
+    let configure_command = style(configure_command()).cyan().to_string();
 
     let paths = [
         (t("info.config_dir"), &config_dir),

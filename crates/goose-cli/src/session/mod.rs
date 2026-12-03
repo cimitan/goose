@@ -10,6 +10,8 @@ pub mod streaming_buffer;
 mod task_execution_display;
 mod thinking;
 
+use crate::commands::configure::configure_command;
+use crate::i18n::{format_message as tf, message as t};
 use crate::session::program_status::{BlockedKind, ProgramStatus};
 use crate::session::task_execution_display::{
     format_task_execution_notification, TASK_EXECUTION_NOTIFICATION_TYPE,
@@ -920,7 +922,7 @@ impl CliSession {
             .update_goose_mode(mode, &self.session_id)
             .await?;
         config.set_goose_mode(mode)?;
-        output::goose_mode_message(&format!("Goose mode set to '{mode}'"));
+        output::goose_mode_message(&tf("session.mode_changed", &[("mode", &mode.to_string())]));
         Ok(())
     }
 
@@ -1037,24 +1039,22 @@ impl CliSession {
         )
         .await?;
 
-        let new_provider = match session_provider(
-            &self.services,
-            &self.session_id,
-            target_provider_name,
-        )
-        .await
-        {
-            Ok(p) => p,
-            Err(e) => {
-                output::render_error(&format!(
-                    "Cannot switch to provider '{}': {}\n\
-                         Set credentials via `goose configure` or the appropriate environment variable.\n\
-                         Session continues with current provider '{}'.",
-                    target_provider_name, e, current_provider_name
-                ));
-                return Ok(());
-            }
-        };
+        let new_provider =
+            match session_provider(&self.services, &self.session_id, target_provider_name).await {
+                Ok(p) => p,
+                Err(e) => {
+                    output::render_error(&tf(
+                        "session.provider_switch_failed",
+                        &[
+                            ("requested", target_provider_name),
+                            ("error", &e.to_string()),
+                            ("command", &configure_command()),
+                            ("current", &current_provider_name),
+                        ],
+                    ));
+                    return Ok(());
+                }
+            };
 
         if new_provider.manages_own_context() {
             output::render_error(&format!(
@@ -2266,17 +2266,13 @@ fn maybe_open_credits_top_up_url(
         return;
     }
 
-    let should_open = cliclack::confirm("Open the top-up URL in your browser?")
+    let should_open = cliclack::confirm(t("session.open_top_up_prompt"))
         .initial_value(false)
         .interact()
         .unwrap_or(false);
 
     if should_open && webbrowser::open(&url).is_err() {
-        output::render_text(
-            "Could not open browser automatically. Visit the URL above.",
-            Some(Color::Yellow),
-            true,
-        );
+        output::render_text(t("session.open_top_up_failed"), Some(Color::Yellow), true);
     }
 }
 
@@ -2297,34 +2293,50 @@ fn prompt_tool_confirmation(request: &ToolConfirmationRequest) -> Result<Permiss
         request.prompt.as_deref(),
     );
     let prompt = if request.prompt.is_some() {
-        "Do you allow this tool call?".to_string()
+        t("session.approval.provider_prompt")
     } else {
-        "Goose would like to call the above tool, do you allow?".to_string()
+        t("session.approval.prompt")
     };
 
     let permission_result = if request.prompt.is_none() {
         cliclack::select(prompt)
-            .item(Permission::AllowOnce, "Allow", "Allow the tool call once")
+            .item(
+                Permission::AllowOnce,
+                t("session.approval.allow_label"),
+                t("session.approval.allow_hint"),
+            )
             .item(
                 Permission::AlwaysAllow,
-                "Always Allow",
-                "Always allow the tool call",
+                t("session.approval.always_allow_label"),
+                t("session.approval.always_allow_hint"),
             )
-            .item(Permission::DenyOnce, "Deny", "Deny the tool call")
+            .item(
+                Permission::DenyOnce,
+                t("session.approval.deny_label"),
+                t("session.approval.deny_hint"),
+            )
             .item(
                 Permission::Cancel,
-                "Cancel",
-                "Cancel the AI response and tool call",
+                t("session.approval.cancel_label"),
+                t("session.approval.cancel_hint"),
             )
             .interact()
     } else {
         cliclack::select(prompt)
-            .item(Permission::AllowOnce, "Allow", "Allow the tool call once")
-            .item(Permission::DenyOnce, "Deny", "Deny the tool call")
+            .item(
+                Permission::AllowOnce,
+                t("session.approval.allow_label"),
+                t("session.approval.allow_hint"),
+            )
+            .item(
+                Permission::DenyOnce,
+                t("session.approval.deny_label"),
+                t("session.approval.deny_hint"),
+            )
             .item(
                 Permission::Cancel,
-                "Cancel",
-                "Cancel the AI response and tool call",
+                t("session.approval.cancel_label"),
+                t("session.approval.cancel_hint"),
             )
             .interact()
     };

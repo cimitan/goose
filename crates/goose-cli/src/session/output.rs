@@ -1,3 +1,4 @@
+use crate::i18n::{format_message as tf, message as t};
 use crate::session::builder::ExtensionFailure;
 use anstream::{adapter::strip_str, eprintln, println};
 use bat::WrappingMode;
@@ -173,7 +174,7 @@ pub struct ThinkingIndicator {
 impl ThinkingIndicator {
     pub fn show(&mut self) {
         let spinner = cliclack::spinner();
-        let hint = style("(Ctrl+C to interrupt)").dim();
+        let hint = style(t("session.interrupt_hint")).dim();
         if Config::global()
             .get_param("RANDOM_THINKING_MESSAGES")
             .unwrap_or(true)
@@ -184,7 +185,7 @@ impl ThinkingIndicator {
                 hint,
             ));
         } else {
-            spinner.start(format!("Thinking...  {}", hint));
+            spinner.start(format!("{}  {}", t("session.thinking"), hint));
         }
         self.spinner = Some(spinner);
     }
@@ -226,38 +227,33 @@ pub fn hide_thinking() {
 }
 
 pub fn show_loading_extensions_background() {
-    eprintln!(
-        "  {}",
-        style("⏳ loading extensions in background...").dim()
-    );
+    eprintln!("  {}", style(t("session.loading_extensions")).dim());
 }
 
 pub fn show_waiting_for_extensions() {
-    eprintln!(
-        "  {}",
-        style("⏳ waiting for extensions to finish loading...").dim()
-    );
+    eprintln!("  {}", style(t("session.waiting_extensions")).dim());
 }
 
 pub fn show_extensions_ready() {
-    eprintln!("  {}", style("✓ extensions ready").green());
+    eprintln!("  {}", style(t("session.extensions_ready")).green());
 }
 
 pub fn show_extension_failures(failures: &[ExtensionFailure]) {
     for failure in failures {
+        let error = failure.error.to_string();
         eprintln!(
             "{}",
-            style(format!(
-                "  ⚠ Failed to start extension '{}' ({}), continuing without it",
-                failure.label, failure.error
+            style(tf(
+                "session.extension_failed",
+                &[("label", &failure.label), ("error", &error)]
             ))
             .yellow()
         );
         eprintln!(
             "{}",
-            style(format!(
-                "    Hint: ask goose to help debug the '{}' extension",
-                failure.label
+            style(tf(
+                "session.extension_debug_hint",
+                &[("label", &failure.label)]
             ))
             .dim()
         );
@@ -355,8 +351,8 @@ pub fn render_message_with_state(
             }
             MessageContent::Thinking(t) => render_thinking(&t.thinking, theme),
             MessageContent::RedactedThinking(_) => {
-                println!("\n{}", style("Thinking:").dim().italic());
-                print_markdown("Thinking was redacted", theme);
+                println!("\n{}", style(t("session.thinking_label")).dim().italic());
+                print_markdown(t("session.thinking_redacted"), theme);
             }
             MessageContent::SystemNotification(notification) => {
                 match notification.notification_type {
@@ -376,7 +372,11 @@ pub fn render_message_with_state(
             }
             MessageContent::Error(error) => {
                 hide_thinking();
-                println!("\n{} {}", danger("error:").bold(), &error.message);
+                println!(
+                    "\n{} {}",
+                    danger(t("session.error_label")).bold(),
+                    &error.message
+                );
             }
             _ => {
                 eprintln!("WARNING: Message content type could not be rendered");
@@ -455,8 +455,8 @@ pub fn render_message_streaming(
             }
             MessageContent::RedactedThinking(_) => {
                 flush_markdown_buffer(buffer, theme);
-                println!("\n{}", style("Thinking:").dim().italic());
-                print_markdown("Thinking was redacted", theme);
+                println!("\n{}", style(t("session.thinking_label")).dim().italic());
+                print_markdown(t("session.thinking_redacted"), theme);
             }
             MessageContent::SystemNotification(notification) => {
                 match notification.notification_type {
@@ -479,7 +479,11 @@ pub fn render_message_streaming(
             MessageContent::Error(error) => {
                 flush_markdown_buffer(buffer, theme);
                 hide_thinking();
-                println!("\n{} {}", danger("error:").bold(), &error.message);
+                println!(
+                    "\n{} {}",
+                    danger(t("session.error_label")).bold(),
+                    &error.message
+                );
             }
             _ => {
                 flush_markdown_buffer(buffer, theme);
@@ -505,7 +509,11 @@ fn output_token_limit_warning(limit: OutputTokenLimit) -> &'static str {
 
 fn render_credits_exhausted_notification(notification: &SystemNotificationContent) {
     hide_thinking();
-    println!("\n{} {}", warning("warning:").bold(), &notification.msg);
+    println!(
+        "\n{} {}",
+        warning(t("session.warning_label")).bold(),
+        &notification.msg
+    );
 
     if let Some(url) = notification
         .data
@@ -513,7 +521,7 @@ fn render_credits_exhausted_notification(notification: &SystemNotificationConten
         .and_then(|d| d.get("top_up_url"))
         .and_then(|v| v.as_str())
     {
-        println!("{} {}", style("top up:").dim(), accent(url));
+        println!("{} {}", style(t("session.top_up_label")).dim(), accent(url));
     }
 }
 
@@ -565,7 +573,7 @@ pub fn render_text_no_newlines(text: &str, color: Option<Color>, dim: bool) {
 }
 
 pub fn goose_mode_message(text: &str) {
-    println!("\n{} {}", accent("mode:"), text);
+    println!("\n{} {}", accent(t("session.mode_label")), text);
 }
 
 /// Any value of the environment variable turns thinking output on, which is what the
@@ -583,7 +591,7 @@ fn should_show_thinking() -> bool {
 
 fn render_thinking(text: &str, theme: Theme) {
     if should_show_thinking() && !text.is_empty() {
-        println!("\n{}", style("Thinking:").dim().italic());
+        println!("\n{}", style(t("session.thinking_label")).dim().italic());
         print_markdown(text, theme);
     }
 }
@@ -597,7 +605,7 @@ fn render_thinking_streaming(
     if should_show_thinking() && !text.is_empty() {
         flush_markdown_buffer(buffer, theme);
         if !*header_shown {
-            println!("\n{}", style("Thinking:").dim().italic());
+            println!("\n{}", style(t("session.thinking_label")).dim().italic());
             *header_shown = true;
         }
         let mut stdout = std::io::stdout();
@@ -734,13 +742,13 @@ pub(super) fn render_tool_confirmation(
 ) {
     eprintln!();
     if let Some(security_prompt) = security_prompt {
-        eprintln!("  {}", style("Provider-provided approval notice").bold());
+        eprintln!("  {}", style(t("session.provider_approval_notice")).bold());
         for line in sanitize_tool_confirmation_text(security_prompt).split('\n') {
             eprintln!("    {}", style(line).dim());
         }
         eprintln!();
     }
-    eprintln!("  {}", style("Tool approval request").bold());
+    eprintln!("  {}", style(t("session.tool_approval_request")).bold());
     for line in format_tool_confirmation(tool_name, arguments).lines() {
         eprintln!("    {}", style(line).dim());
     }
@@ -799,7 +807,11 @@ fn is_file_tool_name(name: &str) -> bool {
 }
 
 pub fn render_error(message: &str) {
-    println!("\n  {} {}\n", danger("error:").bold(), message);
+    println!(
+        "\n  {} {}\n",
+        danger(t("session.error_label")).bold(),
+        message
+    );
 }
 
 pub fn render_prompts(prompts: &HashMap<String, Vec<String>>) {
@@ -816,9 +828,13 @@ pub fn render_prompts(prompts: &HashMap<String, Vec<String>>) {
 pub fn render_prompt_info(info: &PromptInfo) {
     println!();
     if let Some(ext) = &info.extension {
-        println!(" {}: {}", accent("Extension"), ext);
+        println!(" {}: {}", accent(t("session.extension_label")), ext);
     }
-    println!(" Prompt: {}", style(&info.name).cyan().bold());
+    println!(
+        " {}: {}",
+        t("session.prompt_label"),
+        style(&info.name).cyan().bold()
+    );
     if let Some(desc) = &info.description {
         println!("\n {}", desc);
     }
@@ -828,13 +844,13 @@ pub fn render_prompt_info(info: &PromptInfo) {
 
 fn render_arguments(info: &PromptInfo) {
     if let Some(args) = &info.arguments {
-        println!("\n Arguments:");
+        println!("\n {}:", t("session.arguments_label"));
         for arg in args {
             let required = arg.required.unwrap_or(false);
             let req_str = if required {
-                style("(required)").bold()
+                style(t("session.required")).bold()
             } else {
-                style("(optional)").dim()
+                style(t("session.optional")).dim()
             };
 
             println!(
@@ -849,13 +865,19 @@ fn render_arguments(info: &PromptInfo) {
 
 pub fn render_extension_success(name: &str) {
     println!();
-    println!("  {} extension `{}`", success("added"), accent(name),);
+    println!(
+        "  {}",
+        success(tf("session.extension_added", &[("name", name)])),
+    );
     println!();
 }
 
 pub fn render_extension_error(name: &str, error: &str) {
     println!();
-    println!("  {} to add extension {}", danger("failed"), danger(name));
+    println!(
+        "  {}",
+        danger(tf("session.extension_add_failed", &[("name", name)])),
+    );
     println!();
     println!("{}", style(error).dim());
     println!();
@@ -1527,11 +1549,11 @@ pub fn display_session_info(
     set_terminal_title();
 
     let status = if resume {
-        "resuming"
+        t("session.status.resuming")
     } else if session_id.is_none() {
-        "ephemeral"
+        t("session.status.ephemeral")
     } else {
-        "new session"
+        t("session.status.new")
     };
 
     let model_display = model.to_string();
@@ -1572,7 +1594,7 @@ pub fn display_session_info(
     println!(
         "  {}  {}",
         style("   L L").white(),
-        style("   goose is ready").white()
+        style(t("session.ready")).white()
     );
 }
 
@@ -1603,10 +1625,7 @@ pub fn display_context_usage(total_tokens: usize, context_limit: usize) {
     use console::style;
 
     if context_limit == 0 {
-        println!(
-            "  {}",
-            style("context usage unavailable (context limit is 0)").dim()
-        );
+        println!("  {}", style(t("session.context_usage_unavailable")).dim());
         return;
     }
 
