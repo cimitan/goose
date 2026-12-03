@@ -1,5 +1,6 @@
+use crate::i18n::{format_message as tf, message as t};
 use anyhow::{anyhow, Result};
-use console::style;
+use console::{measure_text_width, pad_str, style, Alignment};
 use goose::config::paths::Paths;
 use goose::config::Config;
 use goose::conversation::message::Message;
@@ -9,10 +10,15 @@ use serde_yaml;
 use std::time::Duration;
 
 fn print_aligned(label: &str, value: &str, width: usize) {
-    println!("  {:<width$} {}", label, value, width = width);
+    println!(
+        "  {} {}",
+        pad_str(label, width, Alignment::Left, None),
+        value
+    );
 }
 
 use goose::config::base::CONFIG_YAML_NAME;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
@@ -24,14 +30,16 @@ fn check_path_status(path: &Path) -> String {
         while let Some(parent) = current {
             if parent.exists() {
                 return match fs::metadata(parent).map(|m| !m.permissions().readonly()) {
-                    Ok(true) => style("missing (can create)").dim().to_string(),
-                    Ok(false) => style("missing (read-only parent)").red().to_string(),
-                    Err(_) => style("missing (cannot check)").red().to_string(),
+                    Ok(true) => style(t("info.missing_can_create")).dim().to_string(),
+                    Ok(false) => style(t("info.missing_readonly")).red().to_string(),
+                    Err(_) => style(t("info.missing_cannot_check")).red().to_string(),
                 };
             }
             current = parent.parent();
         }
-        style("missing (no writable parent)").red().to_string()
+        style(t("info.missing_no_writable_parent"))
+            .red()
+            .to_string()
     }
 }
 
@@ -61,13 +69,13 @@ async fn check_provider(
         (Ok(provider), Ok(model)) => (provider, model),
         (Err(e), _) => {
             return Err(ProviderCheckError::NotConfigured {
-                label: "Provider:",
+                label: t("info.provider"),
                 error: e.to_string(),
             });
         }
         (_, Err(e)) => {
             return Err(ProviderCheckError::NotConfigured {
-                label: "Model:",
+                label: t("info.model"),
                 error: e.to_string(),
             });
         }
@@ -110,43 +118,56 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
     let config_dir = Paths::config_dir();
     let config_yaml_file = config_dir.join(CONFIG_YAML_NAME);
 
+    let executable = std::env::args_os().next();
+    let invoked_name = executable
+        .as_deref()
+        .and_then(|arg| Path::new(arg).file_name())
+        .and_then(OsStr::to_str)
+        .unwrap_or("goose");
+    let configure_command = style(format!("{invoked_name} configure"))
+        .cyan()
+        .to_string();
+
     let paths = [
-        ("Config dir:", &config_dir),
-        ("Config yaml:", &config_yaml_file),
-        ("Sessions DB (sqlite):", &sessions_db),
-        ("Logs dir:", &logs_dir),
+        (t("info.config_dir"), &config_dir),
+        (t("info.config_yaml"), &config_yaml_file),
+        (t("info.sessions_db"), &sessions_db),
+        (t("info.logs_dir"), &logs_dir),
     ];
 
-    let label_padding = paths.iter().map(|(l, _)| l.len()).max().unwrap_or(0) + 4;
+    let label_padding = paths
+        .iter()
+        .map(|(label, _)| measure_text_width(label))
+        .max()
+        .unwrap_or(0)
+        + 4;
     let path_padding = paths
         .iter()
-        .map(|(_, p)| p.display().to_string().len())
+        .map(|(_, path)| measure_text_width(&path.to_string_lossy()))
         .max()
         .unwrap_or(0)
         + 4;
 
-    println!("{}", style("goose Version:").cyan().bold());
-    print_aligned("Version:", env!("CARGO_PKG_VERSION"), label_padding);
+    println!("{}", style(t("info.version_heading")).cyan().bold());
+    print_aligned(t("info.version"), env!("CARGO_PKG_VERSION"), label_padding);
     println!();
 
-    println!("{}", style("Paths:").cyan().bold());
+    println!("{}", style(t("info.paths_heading")).cyan().bold());
     for (label, path) in &paths {
-        println!(
-            "{:<label_padding$}{:<path_padding$}{}",
-            label,
-            path.display(),
-            check_path_status(path)
-        );
+        let label = pad_str(label, label_padding, Alignment::Left, None);
+        let path_text = path.to_string_lossy();
+        let path_text = pad_str(&path_text, path_padding, Alignment::Left, None);
+        println!("{label}{path_text}{}", check_path_status(path));
     }
 
     if verbose {
-        println!("\n{}", style("goose Configuration:").cyan().bold());
+        println!("\n{}", style(t("info.configuration_heading")).cyan().bold());
         let values = config.all_values()?;
         if values.is_empty() {
-            println!("  No configuration values set");
+            println!("  {}", t("info.no_configuration"));
             println!(
-                "  Run '{}' to configure goose",
-                style("goose configure").cyan()
+                "  {}",
+                tf("info.configure_hint", &[("command", &configure_command)])
             );
         } else {
             let sorted_values: std::collections::BTreeMap<_, _> =
@@ -161,20 +182,29 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
     }
 
     if check {
-        println!("\n{}", style("Provider Check:").cyan().bold());
+        println!(
+            "\n{}",
+            style(t("info.provider_check_heading")).cyan().bold()
+        );
 
         let result = check_provider(config).await;
         match &result {
             Ok(success) => {
-                print_aligned("Provider:", &success.provider, label_padding);
-                print_aligned("Model:", &success.model, label_padding);
-                print_aligned("Auth:", &style("ok").green().to_string(), label_padding);
+                print_aligned(t("info.provider"), &success.provider, label_padding);
+                print_aligned(t("info.model"), &success.model, label_padding);
                 print_aligned(
-                    "Connection:",
-                    &format!(
-                        "{} (verified in {:.1}s)",
-                        style("ok").green(),
-                        success.elapsed.as_secs_f64()
+                    t("info.auth"),
+                    &style(t("info.ok")).green().to_string(),
+                    label_padding,
+                );
+                print_aligned(
+                    t("info.connection"),
+                    &tf(
+                        "info.verified",
+                        &[
+                            ("status", &style(t("info.ok")).green().to_string()),
+                            ("seconds", &format!("{:.1}", success.elapsed.as_secs_f64())),
+                        ],
                     ),
                     label_padding,
                 );
@@ -182,19 +212,19 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
             Err(ProviderCheckError::NotConfigured { label, error }) => {
                 print_aligned(
                     label,
-                    &format!("{} {}", style("not configured:").red(), error),
+                    &format!("{} {}", style(t("info.not_configured")).red(), error),
                     label_padding,
                 );
                 print_aligned(
-                    "Hint:",
-                    &format!("Run '{}'", style("goose configure").cyan()),
+                    t("info.hint"),
+                    &tf("info.run_command", &[("command", &configure_command)]),
                     label_padding,
                 );
             }
             Err(ProviderCheckError::InvalidModel(error)) => {
                 print_aligned(
-                    "Model:",
-                    &format!("{} {}", style("invalid:").red(), error),
+                    t("info.model"),
+                    &format!("{} {}", style(t("info.invalid")).red(), error),
                     label_padding,
                 );
             }
@@ -208,30 +238,24 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
                 // troubleshooting toward rotating API keys.
                 if *show_api_key_hint {
                     print_aligned(
-                        "Auth:",
-                        &format!("{} {}", style("FAILED").red().bold(), error),
+                        t("info.auth"),
+                        &format!("{} {}", style(t("info.failed")).red().bold(), error),
                         label_padding,
                     );
                     print_aligned(
-                        "Hint:",
-                        &format!(
-                            "Set the API key in your environment or run '{}'",
-                            style("goose configure").cyan()
-                        ),
+                        t("info.hint"),
+                        &tf("info.api_key_hint", &[("command", &configure_command)]),
                         label_padding,
                     );
                 } else {
                     print_aligned(
-                        "Provider:",
-                        &format!("{} {}", style("FAILED").red().bold(), error),
+                        t("info.provider"),
+                        &format!("{} {}", style(t("info.failed")).red().bold(), error),
                         label_padding,
                     );
                     print_aligned(
-                        "Hint:",
-                        &format!(
-                            "Check the provider name and config, or run '{}'",
-                            style("goose configure").cyan()
-                        ),
+                        t("info.hint"),
+                        &tf("info.provider_hint", &[("command", &configure_command)]),
                         label_padding,
                     );
                 }
@@ -239,23 +263,20 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
             Err(ProviderCheckError::ProviderRequest(error)) => match error {
                 ProviderError::Authentication(_) => {
                     print_aligned(
-                        "Auth:",
-                        &format!("{} {}", style("FAILED").red().bold(), error),
+                        t("info.auth"),
+                        &format!("{} {}", style(t("info.failed")).red().bold(), error),
                         label_padding,
                     );
                     print_aligned(
-                        "Hint:",
-                        &format!(
-                            "Check your API key or run '{}'",
-                            style("goose configure").cyan()
-                        ),
+                        t("info.hint"),
+                        &tf("info.auth_hint", &[("command", &configure_command)]),
                         label_padding,
                     );
                 }
                 _ => {
                     print_aligned(
-                        "Check:",
-                        &format!("{} {}", style("FAILED").red().bold(), error),
+                        t("info.check"),
+                        &format!("{} {}", style(t("info.failed")).red().bold(), error),
                         label_padding,
                     );
                 }
@@ -266,7 +287,7 @@ pub async fn handle_info(verbose: bool, check: bool) -> Result<()> {
         // checks, health probes) can rely on `goose info --check` as a
         // pre-flight verifier.
         if result.is_err() {
-            return Err(anyhow!("provider check failed"));
+            return Err(anyhow!(t("info.check_failed")));
         }
     }
 
