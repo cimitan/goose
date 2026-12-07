@@ -1,15 +1,17 @@
+mod help;
+
 use super::completion::GooseCompleter;
 use super::paste::{
     read_paste_aware_input, PasteAwareEnterHandler, PasteCaptureHandler, PasteState,
 };
 use super::{CompletionCache, HintStatus};
 use anyhow::Result;
-use goose::config::{Config, GooseMode};
+use goose::config::Config;
+use help::{help_text, print_editor_help};
 use rustyline::Editor;
 use shlex;
 use std::collections::HashMap;
 use std::sync::Arc;
-use strum::VariantNames;
 
 #[derive(Debug)]
 pub enum InputResult {
@@ -408,59 +410,6 @@ fn parse_prompt_command(args: &str) -> Option<InputResult> {
     Some(InputResult::PromptCommand(options))
 }
 
-fn help_text() -> String {
-    let modes = GooseMode::VARIANTS.join(", ");
-    let newline_key = get_newline_key().to_ascii_uppercase();
-    let additional_builtin_help = additional_builtin_help();
-    let additional_builtin_help = if additional_builtin_help.is_empty() {
-        String::new()
-    } else {
-        format!("{additional_builtin_help}\n")
-    };
-
-    format!(
-        "Available commands:
-/exit or /quit - Exit the session
-/t - Toggle Light/Dark/Ansi theme
-/t <name> - Set theme directly (light, dark, ansi)
-/r - Toggle full tool output display (show complete tool parameters without truncation)
-/extension <command> - Add a stdio extension (format: ENV1=val1 command args...)
-/builtin <names> - Add builtin extensions by name (comma-separated)
-/prompts [--extension <name>] - List all available prompts, optionally filtered by extension
-/prompt <n> [--info] [key=value...] - Get prompt info or execute a prompt
-/mode <name> - Set the goose mode to use ({modes})
-/model [name] - Show the current model, or switch models for this session while keeping the same provider
-/model --provider <name> [model] - Switch to a different provider (optionally specifying a model)
-/compact - Compact the current conversation to reduce context length while preserving key information.
-{additional_builtin_help}/status - Show session status: session ID, model, provider, mode, and token usage.
-/edit [text] - Open your prompt editor to compose a message. Optionally pre-fill with text.
-               Uses $GOOSE_PROMPT_EDITOR, $VISUAL, or $EDITOR (in that order).
-/skills - List available skills or enable skills by name (usage: /skills [<name>...])
-/? or /help - Display this help message
-/clear - Clears the current chat history
-/new - Start a fresh session in this process, keeping the current provider, model and extensions
-
-Navigation:
-Enter - Send message
-Ctrl+{newline_key} - Add a newline (configurable via GOOSE_CLI_NEWLINE_KEY)
-Ctrl+C - Clear current line if text is entered, otherwise exit the session
-Up/Down arrows - Navigate through command history
-GOOSE_CLI_BELL=true - Ring the terminal bell when goose finishes a turn or needs approval"
-    )
-}
-
-fn additional_builtin_help() -> String {
-    const DOCUMENTED_BUILTINS: &[&str] =
-        &["prompts", "prompt", "compact", "clear", "skills", "status"];
-
-    goose::agents::execute_commands::list_commands()
-        .iter()
-        .filter(|command| !DOCUMENTED_BUILTINS.contains(&command.name))
-        .map(|command| format!("/{} - {}", command.name, command.description))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn print_help() {
     println!("{}", help_text());
 }
@@ -474,20 +423,6 @@ pub(super) fn extract_recent_messages(conversation_messages: Option<&Vec<String>
         }
         None => Vec::new(),
     }
-}
-
-/// Print help information about editor input
-fn print_editor_help() {
-    println!(
-        "Editor Input:
-  /edit opens your configured editor for composing prompts.
-  Use '/edit some text' to pre-fill the editor with initial text.
-  Previous conversation is included as markdown headings for context.
-  Configure editor: goose configure set goose_prompt_editor \"vim\"
-  Falls back to $VISUAL or $EDITOR if goose_prompt_editor is not set.
-  When goose_prompt_editor is set, the editor is used for every prompt by default.
-  To use inline prompts with on-demand /edit: goose configure set goose_prompt_editor_always false"
-    );
 }
 
 #[cfg(test)]

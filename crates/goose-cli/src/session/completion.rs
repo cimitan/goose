@@ -1,3 +1,4 @@
+use crate::i18n::{format_message as tf, message as t};
 use goose::agents::execute_commands::list_commands;
 use goose::config::{Config, GooseMode};
 use rustyline::completion::{Completer, FilenameCompleter, Pair};
@@ -527,15 +528,16 @@ impl Hinter for GooseCompleter {
         }
 
         match cache.hint_status {
-            HintStatus::Interrupted => {
-                Some("Interrupted, what should goose work on instead?".to_string())
-            }
-            HintStatus::MaybeExit => {
-                Some("Press Ctrl+C again to exit, or type new instructions to continue".to_string())
-            }
+            HintStatus::Interrupted => Some(t("session.input_hint.interrupted").to_owned()),
+            HintStatus::MaybeExit => Some(t("session.input_hint.exit").to_owned()),
             HintStatus::Default => {
-                let newline_key = super::input::get_newline_key().to_ascii_uppercase();
-                Some(format!("Enter to send · Ctrl+{newline_key} newline"))
+                let newline_key = super::input::get_newline_key()
+                    .to_ascii_uppercase()
+                    .to_string();
+                Some(tf(
+                    "session.input_hint.send",
+                    &[("newline_key", &newline_key)],
+                ))
             }
         }
     }
